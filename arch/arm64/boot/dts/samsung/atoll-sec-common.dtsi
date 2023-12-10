@@ -163,10 +163,6 @@
 	status = "ok";
 };
 
-&android_q_fstab {
-	status = "ok";
-};
-
 &pm8008_8 {
 	status = "ok";
 };
