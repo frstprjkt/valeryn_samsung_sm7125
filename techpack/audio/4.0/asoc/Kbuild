@@ -129,6 +129,11 @@ ifdef CONFIG_SND_SOC_SA8155
 	MACHINE_OBJS += sa8155.o
 endif
 
+# for SAMSUNG AUDIO
+ifdef CONFIG_SND_SOC_SAMSUNG_AUDIO
+	MACHINE_OBJS += sec_wcd_sysfs_cb.o
+endif
+
 ifdef CONFIG_SND_SOC_CPE
 	CPE_LSM_OBJS += msm-cpe-lsm.o
 endif
