@@ -1444,6 +1444,8 @@ static int adreno_probe(struct platform_device *pdev)
 
 	adreno_debugfs_init(adreno_dev);
 	adreno_profile_init(adreno_dev);
+	
+	adreno_dev->perfcounter = false;
 
 	adreno_dev->perfcounter = false;
 
@@ -2103,7 +2105,6 @@ static int _adreno_start(struct adreno_device *adreno_dev)
 			}
 		}
 	}
-
 
 	/* Clear the busy_data stats - we're starting over from scratch */
 	adreno_dev->busy_data.gpu_busy = 0;

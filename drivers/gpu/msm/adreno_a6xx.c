@@ -436,7 +436,7 @@ static struct reg_list_pair a6xx_ifpc_pwrup_reglist[] = {
 static struct reg_list_pair a615_pwrup_reglist[] = {
 	{ A6XX_UCHE_GBIF_GX_CONFIG, 0x0 },
 };
-
+ 
 /**
  * struct a6xx_protected_regs - container for a protect register span
  */
@@ -775,6 +775,8 @@ static void a6xx_patch_pwrup_reglist(struct adreno_device *adreno_dev)
 	}
 }
 
+#define AHB_CNTL_VAL 0x1B0F
+
 /*
  * a6xx_start() - Device start
  * @adreno_dev: Pointer to adreno device
@@ -964,6 +966,27 @@ static void a6xx_start(struct adreno_device *adreno_dev)
 				A6XX_GMU_CX_GMU_POWER_COUNTER_SELECT_0,
 				0xff, 0x20);
 	kgsl_regwrite(device, A6XX_GMU_CX_GMU_POWER_COUNTER_ENABLE, 0x1);
+
+	/*
+	 * Enable GMU power counter 0 to count GPU busy. This is applicable to
+	 * all a6xx targets
+	 */
+	kgsl_regwrite(device, A6XX_GPU_GMU_AO_GPU_CX_BUSY_MASK, 0xff000000);
+	/*
+	 * A610 GPU has only one power counter fixed to count GPU busy
+	 * cycles with no select register.
+	 */
+	if (!adreno_is_a610(adreno_dev))
+		kgsl_regrmw(device,
+				A6XX_GMU_CX_GMU_POWER_COUNTER_SELECT_0,
+				0xff, 0x20);
+	kgsl_regwrite(device, A6XX_GMU_CX_GMU_POWER_COUNTER_ENABLE, 0x1);
+
+	adreno_cx_misc_regwrite(adreno_dev, A6XX_GPU_CX_MISC_CX_AHB_AON_CNTL, AHB_CNTL_VAL);
+	adreno_cx_misc_regwrite(adreno_dev, A6XX_GPU_CX_MISC_CX_AHB_GMU_CNTL, AHB_CNTL_VAL);
+	adreno_cx_misc_regwrite(adreno_dev, A6XX_GPU_CX_MISC_CX_AHB_CP_CNTL, AHB_CNTL_VAL);
+	adreno_cx_misc_regwrite(adreno_dev, A6XX_GPU_CX_MISC_CX_AHB_VBIF_SMMU_CNTL, AHB_CNTL_VAL);
+	adreno_cx_misc_regwrite(adreno_dev, A6XX_GPU_CX_MISC_CX_AHB_HOST_CNTL, AHB_CNTL_VAL);
 
 	a6xx_protect_init(adreno_dev);
 
@@ -2922,6 +2945,14 @@ static void a6xx_platform_setup(struct adreno_device *adreno_dev)
 
 	if (ADRENO_FEATURE(adreno_dev, ADRENO_SPTP_PC))
 		set_bit(ADRENO_SPTP_PC_CTRL, &adreno_dev->pwrctrl_flag);
+		
+	/* Set the counter for IFPC */
+	if (ADRENO_FEATURE(adreno_dev, ADRENO_IFPC))
+		adreno_dev->perfctr_ifpc_lo =
+			A6XX_GMU_CX_GMU_POWER_COUNTER_XOCLK_4_L;
+
+	/* Set the GPU busy counter for frequency scaling */
+	adreno_dev->perfctr_pwr_lo = A6XX_GMU_CX_GMU_POWER_COUNTER_XOCLK_0_L;
 
 	/* Set the counter for IFPC */
 	if (ADRENO_FEATURE(adreno_dev, ADRENO_IFPC))
@@ -3096,7 +3127,6 @@ static const struct adreno_reg_offsets a6xx_reg_offsets = {
 	.offsets = a6xx_register_offsets,
 	.offset_0 = ADRENO_REG_REGISTER_MAX,
 };
-
 
 static int a6xx_perfcounter_update(struct adreno_device *adreno_dev,
 	struct adreno_perfcount_register *reg, bool update_reg)
