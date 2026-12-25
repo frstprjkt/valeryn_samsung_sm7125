@@ -29,7 +29,6 @@
 
 #define CREATE_TRACE_POINTS
 #include <trace/events/irq.h>
-
 /*
    - No shared variables, all the data are CPU local.
    - If a softirq needs serialization, let it serialize itself
@@ -293,6 +292,7 @@ restart:
 		kstat_incr_softirqs_this_cpu(vec_nr);
 
 		trace_softirq_entry(vec_nr);
+
 		h->action(h);
 		trace_softirq_exit(vec_nr);
 		if (unlikely(prev_count != preempt_count())) {
@@ -520,9 +520,8 @@ static __latent_entropy void tasklet_action(struct softirq_action *a)
 				if (!test_and_clear_bit(TASKLET_STATE_SCHED,
 							&t->state))
 					BUG();
-				trace_tasklet_entry(t->func);
 				t->func(t->data);
-				trace_tasklet_exit(t->func);
+
 				tasklet_unlock(t);
 				continue;
 			}

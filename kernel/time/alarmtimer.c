@@ -139,6 +139,7 @@ unlock:
 	return ret;
 }
 
+
 static void alarmtimer_rtc_remove_device(struct device *dev,
 				struct class_interface *class_intf)
 {
@@ -277,6 +278,9 @@ static int alarmtimer_suspend(struct device *dev)
 	struct rtc_device *rtc;
 	unsigned long flags;
 	struct rtc_time tm;
+#ifdef CONFIG_SEC_PM_DEBUG
+	uint64_t msec = 0;
+#endif
 
 	spin_lock_irqsave(&freezer_delta_lock, flags);
 	min = freezer_delta;
@@ -295,6 +299,7 @@ static int alarmtimer_suspend(struct device *dev)
 		struct alarm_base *base = &alarm_bases[i];
 		struct timerqueue_node *next;
 		ktime_t delta;
+		struct alarm *palarm;
 
 		spin_lock_irqsave(&base->lock, flags);
 		next = timerqueue_getnext(&base->timerqueue);
@@ -302,6 +307,12 @@ static int alarmtimer_suspend(struct device *dev)
 		if (!next)
 			continue;
 		delta = ktime_sub(next->expires, base->gettime());
+
+		palarm = container_of(next, struct alarm, node);
+		pr_info("[%s] cntvct : %lld, gettime : %lld, alarm : %pK,"\
+		    "alarm->function : %pF, expires : %lld, delta : %lld\n",
+		    __func__, arch_counter_get_cntvct(), ktime_to_ns(base->gettime()),
+		    palarm, palarm->function, ktime_to_ns(next->expires), ktime_to_ns(delta));
 		if (!min || (delta < min)) {
 			expires = next->expires;
 			min = delta;
@@ -323,6 +334,10 @@ static int alarmtimer_suspend(struct device *dev)
 	rtc_read_time(rtc, &tm);
 	now = rtc_tm_to_ktime(tm);
 	now = ktime_add(now, min);
+#ifdef CONFIG_SEC_PM_DEBUG
+	msec = ktime_to_ms(min);
+	pr_info("alarm: will wake up after %llu msecs\n", msec);
+#endif /* CONFIG_SEC_PM_DEBUG */
 
 	/* Set alarm, if in the past reject suspend briefly to handle */
 	ret = rtc_timer_start(rtc, &rtctimer, now, 0);
