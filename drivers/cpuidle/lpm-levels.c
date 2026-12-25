@@ -55,6 +55,14 @@
 #define CREATE_TRACE_POINTS
 #include <trace/events/trace_msm_low_power.h>
 
+#ifdef CONFIG_SEC_PM
+#include <linux/regulator/consumer.h>
+#endif
+
+#ifdef CONFIG_SEC_PM_DEBUG
+#include <linux/sec-pinmux.h>
+#endif
+
 #define SCLK_HZ (32768)
 #define PSCI_POWER_STATE(reset) (reset << 30)
 #define PSCI_AFFINITY_LEVEL(lvl) ((lvl & 0x3) << 24)
@@ -138,6 +146,15 @@ module_param_named(print_parsed_dt, print_parsed_dt, bool, 0664);
 
 static bool sleep_disabled;
 module_param_named(sleep_disabled, sleep_disabled, bool, 0664);
+
+#ifdef CONFIG_SEC_PM_DEBUG
+extern void sec_gpio_debug_print(void);
+extern void sec_clock_debug_print_enabled(void);
+extern void sec_debug_print_sleep_time(void);
+static int msm_pm_sleep_sec_debug;
+module_param_named(secdebug,
+	msm_pm_sleep_sec_debug, int, S_IRUGO | S_IWUSR | S_IWGRP);
+#endif
 
 /**
  * msm_cpuidle_get_deep_idle_latency - Get deep idle latency value
@@ -667,13 +684,15 @@ static inline bool is_cpu_biased(int cpu, uint64_t *bias_time)
 	u64 now = sched_clock();
 	u64 last = sched_get_cpu_last_busy_time(cpu);
 	u64 diff = 0;
+	int hyst_bias = pm_qos_request(PM_QOS_HIST_BIAS);
 
 	if (!last)
 		return false;
 
 	diff = now - last;
-	if (diff < BIAS_HYST) {
-		*bias_time = BIAS_HYST - diff;
+
+	if (diff < max(BIAS_HYST, hyst_bias * NSEC_PER_MSEC)) {
+		*bias_time = max(BIAS_HYST, hyst_bias * NSEC_PER_MSEC) - diff;
 		return true;
 	}
 
@@ -1146,9 +1165,11 @@ static int cluster_configure(struct lpm_cluster *cluster, int idx,
 		 * This debug information is useful to know which are the
 		 * clocks that are enabled and preventing the system level
 		 * LPMs(XO and Vmin).
-		 */
+		 *
+		 * move to lpm_suspend_prepare due to BUG in atomic context
 		if (!from_idle)
 			clock_debug_print_enabled(true);
+		*/
 
 		cpu = get_next_online_cpu(from_idle);
 		cpumask_copy(&cpumask, cpumask_of(cpu));
@@ -1514,6 +1535,7 @@ exit:
 	dev->last_residency = ktime_us_delta(ktime_get(), start);
 	update_history(dev, idx);
 	trace_cpu_idle_exit(idx, success);
+
 	if (lpm_prediction && cpu->lpm_prediction) {
 		histtimer_cancel();
 		clusttimer_cancel();
@@ -1742,9 +1764,27 @@ static void register_cluster_lpm_stats(struct lpm_cluster *cl,
 		register_cluster_lpm_stats(child, cl);
 }
 
+#ifdef CONFIG_SEC_PM_DEBUG
+extern ssize_t print_gpio_exp(char *buf);
+#endif
+
 static int lpm_suspend_prepare(void)
 {
 	suspend_in_progress = true;
+
+
+#ifdef CONFIG_SEC_PM
+	regulator_showall_enabled();
+	sec_clock_debug_print_enabled();
+#endif
+
+#ifdef CONFIG_SEC_PM_DEBUG
+	if (msm_pm_sleep_sec_debug) {
+		msm_gpio_print_enabled();
+		sec_gpio_debug_print();
+		print_gpio_exp(NULL);
+	}
+#endif
 	lpm_stats_suspend_enter();
 
 	return 0;
@@ -1754,6 +1794,10 @@ static void lpm_suspend_wake(void)
 {
 	suspend_in_progress = false;
 	lpm_stats_suspend_exit();
+
+#ifdef CONFIG_SEC_PM
+	sec_debug_print_sleep_time();
+#endif
 }
 
 static int lpm_suspend_enter(suspend_state_t state)
