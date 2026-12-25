@@ -731,11 +731,10 @@ static struct dentry *vfat_lookup(struct inode *dir, struct dentry *dentry,
 	 */
 	if (alias && alias->d_parent == dentry->d_parent) {
 		/*
-		 * This inode has non anonymous-DCACHE_DISCONNECTED
-		 * dentry. This means, the user did ->lookup() by an
-		 * another name (longname vs 8.3 alias of it) in past.
-		 *
-		 * Switch to new one for reason of locality if possible.
+		 * Unhashed alias is able to exist because of revalidate()
+		 * called by lookup_fast. You can easily make this status
+		 * by calling create and lookup concurrently
+		 * In such case, we reuse an alias instead of new dentry
 		 */
 		if (!S_ISDIR(inode->i_mode))
 			d_move(alias, dentry);
@@ -1038,6 +1037,9 @@ static const struct inode_operations vfat_dir_inode_operations = {
 	.rename		= vfat_rename,
 	.setattr	= fat_setattr,
 	.getattr	= fat_getattr,
+#ifdef CONFIG_FAT_VIRTUAL_XATTR
+	.listxattr      = fat_listxattr,
+#endif
 };
 
 static void setup(struct super_block *sb)
