@@ -210,8 +210,9 @@ static int __die(const char *str, int err, struct pt_regs *regs)
 		 end_of_stack(tsk));
 	show_regs(regs);
 
-	if (!user_mode(regs))
+	if (!user_mode(regs)) {
 		dump_instr(KERN_EMERG, regs);
+	}
 
 	return ret;
 }

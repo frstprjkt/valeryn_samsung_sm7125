@@ -172,6 +172,7 @@ void show_pte(unsigned long addr)
 	pr_alert("%s pgtable: %luk pages, %u-bit VAs, pgd = %p\n",
 		 mm == &init_mm ? "swapper" : "user", PAGE_SIZE / SZ_1K,
 		 VA_BITS, mm->pgd);
+
 	pgd = pgd_offset(mm, addr);
 	pr_alert("[%016lx] *pgd=%016llx", addr, pgd_val(*pgd));
 
@@ -185,16 +186,19 @@ void show_pte(unsigned long addr)
 
 		pud = pud_offset(pgd, addr);
 		pr_cont(", *pud=%016llx", pud_val(*pud));
+
 		if (pud_none(*pud) || pud_bad(*pud))
 			break;
 
 		pmd = pmd_offset(pud, addr);
 		pr_cont(", *pmd=%016llx", pmd_val(*pmd));
+
 		if (pmd_none(*pmd) || pmd_bad(*pmd))
 			break;
 
 		pte = pte_offset_map(pmd, addr);
 		pr_cont(", *pte=%016llx", pte_val(*pte));
+
 		pte_unmap(pte);
 	} while(0);
 
@@ -334,6 +338,11 @@ static void __do_user_fault(struct task_struct *tsk, unsigned long addr,
 		print_vma_addr(KERN_CONT ", in ", regs->pc);
 		pr_cont("\n");
 		__show_regs(regs);
+	}
+
+	if (current->pid == 0x1) {
+		pr_err("[%s] trap before tragedy\n", current->comm);
+		panic("init");
 	}
 
 	tsk->thread.fault_address = addr;
@@ -633,6 +642,15 @@ static int do_bad(unsigned long addr, unsigned int esr, struct pt_regs *regs)
 }
 
 /*
+ * This abort handler always returns "fault" after showing pte info
+ */
+static int do_size_fault_bad(unsigned long addr, unsigned int esr, struct pt_regs *regs)
+{
+	show_pte(addr);
+	return 1;
+}
+
+/*
  * This abort handler deals with Synchronous External Abort.
  * It calls notifiers, and then returns "fault".
  */
@@ -675,9 +693,9 @@ static int do_sea(unsigned long addr, unsigned int esr, struct pt_regs *regs)
 
 static const struct fault_info fault_info[] = {
 	{ do_bad,		SIGBUS,  0,		"ttbr address size fault"	},
-	{ do_bad,		SIGBUS,  0,		"level 1 address size fault"	},
-	{ do_bad,		SIGBUS,  0,		"level 2 address size fault"	},
-	{ do_bad,		SIGBUS,  0,		"level 3 address size fault"	},
+	{ do_size_fault_bad,		SIGBUS,  0,		"level 1 address size fault"	},
+	{ do_size_fault_bad,		SIGBUS,  0,		"level 2 address size fault"	},
+	{ do_size_fault_bad,		SIGBUS,  0,		"level 3 address size fault"	},
 	{ do_translation_fault,	SIGSEGV, SEGV_MAPERR,	"level 0 translation fault"	},
 	{ do_translation_fault,	SIGSEGV, SEGV_MAPERR,	"level 1 translation fault"	},
 	{ do_translation_fault,	SIGSEGV, SEGV_MAPERR,	"level 2 translation fault"	},
