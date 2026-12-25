@@ -37,6 +37,9 @@
 #include <soc/qcom/watchdog.h>
 #include <soc/qcom/minidump.h>
 
+#include <linux/notifier.h>
+#include <linux/ftrace.h>
+
 #define EMERGENCY_DLOAD_MAGIC1    0x322A4F99
 #define EMERGENCY_DLOAD_MAGIC2    0xC67E4350
 #define EMERGENCY_DLOAD_MAGIC3    0x77777777
@@ -52,7 +55,10 @@
 #define SCM_DLOAD_BOTHDUMPS	(SCM_DLOAD_MINIDUMP | SCM_DLOAD_FULLDUMP)
 
 static int restart_mode;
-static void *restart_reason;
+
+static void __iomem *restart_reason;
+
+static void __iomem *dload_type_addr;
 static bool scm_pmic_arbiter_disable_supported;
 static bool scm_deassert_ps_hold_supported;
 /* Download mode master kill-switch */
@@ -139,7 +145,7 @@ int scm_set_dload_mode(int arg1, int arg2)
 				&desc);
 }
 
-static void set_dload_mode(int on)
+void set_dload_mode(int on)
 {
 	int ret;
 
@@ -163,6 +169,7 @@ static bool get_dload_mode(void)
 	return dload_mode_enabled;
 }
 
+#if 0
 static void enable_emergency_dload_mode(void)
 {
 	int ret;
@@ -189,6 +196,7 @@ static void enable_emergency_dload_mode(void)
 	if (ret)
 		pr_err("Failed to set secure EDLOAD mode: %d\n", ret);
 }
+#endif
 
 static int dload_set(const char *val, const struct kernel_param *kp)
 {
@@ -289,6 +297,7 @@ static void halt_spmi_pmic_arbiter(void)
 static void msm_restart_prepare(const char *cmd)
 {
 	bool need_warm_reset = false;
+
 #ifdef CONFIG_QCOM_DLOAD_MODE
 	/* Write download mode flags if we're panic'ing
 	 * Write download mode flags if restart_mode says so
@@ -324,6 +333,10 @@ static void msm_restart_prepare(const char *cmd)
 			qpnp_pon_set_restart_reason(
 				PON_RESTART_REASON_BOOTLOADER);
 			__raw_writel(0x77665500, restart_reason);
+		} else if (!strncmp(cmd, "recovery-update", 15)) {
+			qpnp_pon_set_restart_reason(
+				PON_RESTART_REASON_RECOVERY_UPDATE);
+			__raw_writel(0x776655cc, restart_reason);
 		} else if (!strncmp(cmd, "recovery", 8)) {
 			qpnp_pon_set_restart_reason(
 				PON_RESTART_REASON_RECOVERY);
@@ -344,6 +357,16 @@ static void msm_restart_prepare(const char *cmd)
 			qpnp_pon_set_restart_reason(
 				PON_RESTART_REASON_KEYS_CLEAR);
 			__raw_writel(0x7766550a, restart_reason);
+		} else if (!strncmp(cmd, "cross_fail", 10)) {
+			qpnp_pon_set_restart_reason(
+				PON_RESTART_REASON_CROSS_FAIL);
+			__raw_writel(0x7766550c, restart_reason);
+#ifdef CONFIG_SEC_PERIPHERAL_SECURE_CHK
+		} else if (!strcmp(cmd, "peripheral_hw_reset")) {
+			qpnp_pon_set_restart_reason(
+				PON_RESTART_REASON_SECURE_CHECK_FAIL);
+			__raw_writel(0x7766550f, restart_reason);
+#endif
 		} else if (!strncmp(cmd, "oem-", 4)) {
 			unsigned long code;
 			int ret;
@@ -352,11 +375,37 @@ static void msm_restart_prepare(const char *cmd)
 			if (!ret)
 				__raw_writel(0x6f656d00 | (code & 0xff),
 					     restart_reason);
-		} else if (!strncmp(cmd, "edl", 3)) {
-			enable_emergency_dload_mode();
+		} else if (!strncmp(cmd, "download", 8)) {
+			qpnp_pon_set_restart_reason(
+				PON_RESTART_REASON_DOWNLOAD);
+			__raw_writel(0x77665501, restart_reason);
+		} else if (!strncmp(cmd, "nvbackup", 8)) {
+			qpnp_pon_set_restart_reason(
+				PON_RESTART_REASON_NVBACKUP);
+			__raw_writel(0x77665501, restart_reason);
+		} else if (!strncmp(cmd, "nvrestore", 9)) {
+			qpnp_pon_set_restart_reason(
+				PON_RESTART_REASON_NVRESTORE);
+			__raw_writel(0x77665501, restart_reason);
+		} else if (!strncmp(cmd, "nverase", 7)) {
+			qpnp_pon_set_restart_reason(
+				PON_RESTART_REASON_NVERASE);
+			__raw_writel(0x77665501, restart_reason);
+		} else if (!strncmp(cmd, "nvrecovery", 10)) {
+			qpnp_pon_set_restart_reason(
+				PON_RESTART_REASON_NVRECOVERY);
+			__raw_writel(0x77665501, restart_reason);
 		} else {
+			if (!in_panic && restart_mode != RESTART_DLOAD)
+				qpnp_pon_set_restart_reason(
+					PON_RESTART_REASON_NORMALBOOT);
 			__raw_writel(0x77665501, restart_reason);
 		}
+	} else {
+		if (!in_panic && restart_mode != RESTART_DLOAD)
+			qpnp_pon_set_restart_reason(
+				PON_RESTART_REASON_NORMALBOOT);
+		__raw_writel(0x77665501, restart_reason);
 	}
 
 	flush_cache_all();
@@ -431,6 +480,7 @@ static void do_msm_poweroff(void)
 }
 
 #ifdef CONFIG_QCOM_DLOAD_MODE
+
 static ssize_t attr_show(struct kobject *kobj, struct attribute *attr,
 				char *buf)
 {
